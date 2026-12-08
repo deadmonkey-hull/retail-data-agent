@@ -1,0 +1,23 @@
+# Who can see which brands.
+# The manager -> brand mapping is not part of the dataset, so it lives here.
+# role "admin" sees all brands (CEO).
+
+users:
+  ceo:
+    name: CEO
+    role: admin
+
+  alice:
+    name: Alice (denim)
+    role: manager
+    brands: ["Levi's", "Calvin Klein Jeans", "True Religion"]
+
+  bob:
+    name: Bob (outdoor)
+    role: manager
+    brands: ["Columbia", "Carhartt", "The North Face"]
+
+  carol:
+    name: Carol (basics)
+    role: manager
+    brands: ["Hanes", "Fruit of the Loom"]

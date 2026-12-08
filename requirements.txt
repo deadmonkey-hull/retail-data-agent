@@ -2,3 +2,4 @@ google-cloud-bigquery>=3.25
 db-dtypes>=1.2
 pandas>=2.2
 python-dotenv>=1.0
+pyyaml>=6.0
