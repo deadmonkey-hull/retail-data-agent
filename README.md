@@ -19,3 +19,9 @@ Fill `.env` and authenticate to GCP:
 ```
 gcloud auth application-default login
 ```
+
+Check that BigQuery works:
+
+```
+python -m scripts.check_bq
+```
