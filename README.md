@@ -1,0 +1,21 @@
+# retail-data-agent
+
+Chat agent for data analysis on the `bigquery-public-data.thelook_ecommerce` dataset.
+Executives ask questions in plain English, the agent writes SQL, runs it on BigQuery and explains the result.
+
+Work in progress.
+
+## Setup
+
+```
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+Fill `.env` and authenticate to GCP:
+
+```
+gcloud auth application-default login
+```
