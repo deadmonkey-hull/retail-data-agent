@@ -25,3 +25,5 @@ Check that BigQuery works:
 ```
 python -m scripts.check_bq
 ```
+
+Notes about the tables, joins and PII columns: [docs/dataset_notes.md](docs/dataset_notes.md)
