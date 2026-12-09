@@ -3,6 +3,8 @@ import logging
 import uuid
 
 from langchain_core.messages import HumanMessage
+from rich.console import Console
+from rich.markdown import Markdown
 
 from agent.access import AccessError, get_user
 from agent.bq import BigQueryRunner
@@ -10,6 +12,18 @@ from agent.config import get_settings
 from agent.graph import build_graph
 from agent.llm import get_llm
 from agent.tools import make_tools
+
+console = Console()
+
+HELP = """Commands:
+  /reset  start a new conversation
+  /help   show this message
+  exit    quit
+"""
+
+
+def new_thread():
+    return {"configurable": {"thread_id": str(uuid.uuid4())}}
 
 
 def main():
@@ -29,20 +43,30 @@ def main():
     settings = get_settings()
     bq = BigQueryRunner(settings.gcp_project, settings.max_bytes_billed)
     graph = build_graph(get_llm(settings), make_tools(bq))
-    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    config = new_thread()
 
-    print(f"Hi {user.name}! Ask me about sales, customers or products. Type 'exit' to quit.")
+    console.print(f"[bold]Hi {user.name}![/bold] Ask me about sales, customers or products. Type /help for commands.")
     while True:
         try:
-            question = input("\n> ").strip()
+            question = console.input("\n[bold cyan]> [/bold cyan]").strip()
         except (EOFError, KeyboardInterrupt):
             break
         if not question:
             continue
         if question.lower() in ("exit", "quit"):
             break
-        result = graph.invoke({"messages": [HumanMessage(question)]}, config)
-        print("\n" + result["messages"][-1].content)
+        if question == "/help":
+            console.print(HELP)
+            continue
+        if question == "/reset":
+            config = new_thread()
+            console.print("[dim]New conversation started.[/dim]")
+            continue
+
+        with console.status("thinking..."):
+            result = graph.invoke({"messages": [HumanMessage(question)]}, config)
+        # gemini can return content as a list of parts, .text joins them
+        console.print(Markdown(result["messages"][-1].text))
 
 
 if __name__ == "__main__":

@@ -27,3 +27,12 @@ python -m scripts.check_bq
 ```
 
 Notes about the tables, joins and PII columns: [docs/dataset_notes.md](docs/dataset_notes.md)
+
+## Run
+
+```
+python chat.py --user ceo
+```
+
+Users and their brands are in `config/access.yaml` (`ceo` sees everything, `alice`, `bob`, `carol` only their brands).
+Inside the chat: `/reset` starts a new conversation, `/help` shows commands, `exit` quits.
