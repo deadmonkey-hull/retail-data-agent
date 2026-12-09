@@ -5,6 +5,7 @@ from langgraph.prebuilt import ToolNode, tools_condition
 
 from agent.prompts import load_system_prompt
 
+
 def build_graph(llm, tools):
     llm_with_tools = llm.bind_tools(tools)
 
