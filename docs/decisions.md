@@ -25,3 +25,24 @@ and a clear place to add the self-correction loop and guards as separate nodes.
 (DB table with versions or Langfuse prompt management), and the agent reads the active version at runtime.
 
 **Trade-off.** Reading a file on every turn is a tiny overhead, not an issue at this scale.
+
+## 3. Access control and PII in code, not in the prompt
+
+**Context.** Managers can only see their brands. PII must never be shown and must never reach the LLM.
+A prompt rule like "only use brand X" can be broken by prompt injection.
+
+**Decision.** The model writes SQL, then code checks and rewrites it before it runs:
+
+- `sqlglot` parses the query: one SELECT, only the 4 tables, no PII columns anywhere (also not in WHERE), no `SELECT *` on users.
+- For managers every table is replaced with a subquery limited to their brands
+  (`products` by brand, `order_items` joined to products, `orders` and `users` that have at least one item of the brand).
+  The model never sees this rewrite.
+- Results are sanitized before going to the LLM: PII-looking columns dropped, emails/phones masked,
+  groups with fewer than 5 people hidden (`MIN_GROUP_SIZE`).
+- The final answer gets one more scrub for emails, phones and coordinates.
+- Obvious injection attempts are refused before the LLM is called (no cost).
+
+**Trade-offs.**
+- Group size check finds the "people count" column by name (`customers`, `*_count`, ...). The prompt asks the model to use these names. In production this would be enforced in SQL (HAVING COUNT(DISTINCT user_id) >= k) by the rewriter.
+- `orders` scoped as "contains at least one item of the brand", so order level fields like `num_of_item` can include other brands. Revenue should come from `order_items`, the prompt says so.
+- Regex based input guard only catches obvious attacks. Real protection is the SQL layer, the guard just saves LLM calls. In production I'd add a small classifier model.

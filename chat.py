@@ -42,7 +42,7 @@ def main():
 
     settings = get_settings()
     bq = BigQueryRunner(settings.gcp_project, settings.max_bytes_billed)
-    graph = build_graph(get_llm(settings), make_tools(bq))
+    graph = build_graph(get_llm(settings), make_tools(bq, user))
     config = new_thread()
 
     console.print(f"[bold]Hi {user.name}![/bold] Ask me about sales, customers or products. Type /help for commands.")
