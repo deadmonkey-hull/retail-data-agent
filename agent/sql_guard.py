@@ -68,3 +68,49 @@ def check_sql(sql: str) -> exp.Expression:
             raise SQLGuardError("SELECT * is not allowed on queries with the users table, list the columns")
 
     return tree
+
+
+def _brand_list(brands: list[str]) -> str:
+    return ", ".join(exp.Literal.string(b).sql("bigquery") for b in brands)
+
+
+def _scoped_source(table: str, brands: list[str]) -> str:
+    b = _brand_list(brands)
+    items = (
+        f"SELECT oi.* FROM `{DATASET}.order_items` oi "
+        f"JOIN `{DATASET}.products` p ON oi.product_id = p.id WHERE p.brand IN ({b})"
+    )
+    if table == "products":
+        return f"SELECT * FROM `{DATASET}.products` WHERE brand IN ({b})"
+    if table == "order_items":
+        return items
+    if table == "orders":
+        return f"SELECT * FROM `{DATASET}.orders` WHERE order_id IN (SELECT order_id FROM ({items}))"
+    if table == "users":
+        return f"SELECT * FROM `{DATASET}.users` WHERE id IN (SELECT user_id FROM ({items}))"
+    raise SQLGuardError(f"no scope rule for table {table}")
+
+
+def apply_brand_scope(tree: exp.Expression, brands: list[str]) -> exp.Expression:
+    """Replace every dataset table with a subquery limited to the user's brands.
+
+    The model never sees this rewrite, so it can't remove the filter.
+    """
+    cte_names = {c.alias_or_name for c in tree.find_all(exp.CTE)}
+
+    def rewrite(node):
+        if isinstance(node, exp.Table) and not (not node.db and node.name in cte_names):
+            alias = node.alias or node.name
+            sub = sqlglot.parse_one(_scoped_source(node.name, brands), read="bigquery")
+            return exp.Subquery(this=sub, alias=exp.TableAlias(this=exp.to_identifier(alias)))
+        return node
+
+    return tree.transform(rewrite)
+
+
+def prepare_sql(sql: str, user) -> str:
+    """Validate the query and add the access filter for this user."""
+    tree = check_sql(sql)
+    if not user.sees_all:
+        tree = apply_brand_scope(tree, user.brands)
+    return tree.sql("bigquery")
