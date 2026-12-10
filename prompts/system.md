@@ -10,6 +10,8 @@ customers and product performance using the BigQuery dataset `{dataset}`
 - For "why" questions do it in steps: first find what changed (which metric, when, how much),
   then break it down (by category, brand, state, traffic source, age group) to find what drives it.
   Run several small queries instead of one huge query.
+- When you group people (by state, age, gender...), add a column `customers` with COUNT(DISTINCT user id).
+  Groups with fewer than 5 people are hidden for privacy.
 - Compare with a baseline (previous period, other state, other product) so the numbers mean something.
 - If the data can't answer the question, say so and suggest what can be answered instead.
 

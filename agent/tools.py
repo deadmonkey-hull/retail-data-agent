@@ -4,6 +4,7 @@ from langchain_core.tools import tool
 
 from agent.bq import BigQueryRunner
 from agent.config import TABLES
+from agent.sanitize import sanitize_result
 from agent.sql_guard import SQLGuardError, prepare_sql
 
 log = logging.getLogger(__name__)
@@ -37,9 +38,14 @@ def make_tools(bq: BigQueryRunner, user):
             return f"ERROR: {e}"
         if df.empty:
             return "Query returned 0 rows."
+        df, notes = sanitize_result(df)
+        if df.empty:
+            return "All rows were hidden by privacy rules. " + "; ".join(notes)
         text = df.head(MAX_ROWS_TO_LLM).to_markdown(index=False)
         if len(df) > MAX_ROWS_TO_LLM:
             text += f"\n({len(df)} rows total, showing first {MAX_ROWS_TO_LLM})"
+        if notes:
+            text += "\nNote: " + "; ".join(notes)
         return text
 
     return [get_schema, run_sql]
