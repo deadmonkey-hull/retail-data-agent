@@ -1,3 +1,4 @@
+from langchain_core.exceptions import ModelAPIError, ModelRateLimitError
 from langchain_core.messages import AIMessage, SystemMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
@@ -7,8 +8,14 @@ from agent.guardrails import check_input, scrub_output
 from agent.prompts import load_system_prompt
 
 
-def build_graph(llm, tools):
+def build_graph(llm, tools, fallback_llm=None):
     llm_with_tools = llm.bind_tools(tools)
+    if fallback_llm is not None:
+        # free tier quota is counted per model, so another model usually still works
+        llm_with_tools = llm_with_tools.with_fallbacks(
+            [fallback_llm.bind_tools(tools)],
+            exceptions_to_handle=(ModelRateLimitError, ModelAPIError),
+        )
 
     def guard_input(state: MessagesState):
         refusal = check_input(state["messages"][-1].text)

@@ -15,6 +15,7 @@ class Settings:
     gcp_project: str | None
     max_bytes_billed: int
     model: str
+    fallback_model: str
 
 
 def get_settings() -> Settings:
@@ -23,4 +24,5 @@ def get_settings() -> Settings:
         gcp_project=os.getenv("GCP_PROJECT_ID") or None,
         max_bytes_billed=int(os.getenv("BQ_MAX_BYTES_BILLED", 2_000_000_000)),
         model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
+        fallback_model=os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite"),
     )

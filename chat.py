@@ -2,6 +2,7 @@ import argparse
 import logging
 import uuid
 
+from langchain_core.exceptions import ModelRateLimitError
 from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 from rich.console import Console
@@ -11,7 +12,7 @@ from agent.access import AccessError, get_user
 from agent.bq import BigQueryRunner
 from agent.config import get_settings
 from agent.graph import build_graph
-from agent.llm import get_llm
+from agent.llm import get_fallback_llm, get_llm
 from agent.reports import ReportStore
 from agent.tools import make_tools
 
@@ -35,6 +36,17 @@ def confirm_delete(payload: dict) -> str:
     return answer.strip()
 
 
+def ask(graph, question: str, config: dict) -> dict:
+    with console.status("thinking..."):
+        result = graph.invoke({"messages": [HumanMessage(question)]}, config)
+    # destructive actions stop the graph and wait for the user
+    while result.get("__interrupt__"):
+        answer = confirm_delete(result["__interrupt__"][0].value)
+        with console.status("thinking..."):
+            result = graph.invoke(Command(resume=answer), config)
+    return result
+
+
 def new_thread():
     return {"configurable": {"thread_id": str(uuid.uuid4())}}
 
@@ -56,7 +68,7 @@ def main():
     settings = get_settings()
     bq = BigQueryRunner(settings.gcp_project, settings.max_bytes_billed)
     reports = ReportStore()
-    graph = build_graph(get_llm(settings), make_tools(bq, user, reports))
+    graph = build_graph(get_llm(settings), make_tools(bq, user, reports), get_fallback_llm(settings))
     config = new_thread()
 
     console.print(f"[bold]Hi {user.name}![/bold] Ask me about sales, customers or products. Type /help for commands.")
@@ -84,13 +96,17 @@ def main():
             console.print("[dim]New conversation started.[/dim]")
             continue
 
-        with console.status("thinking..."):
-            result = graph.invoke({"messages": [HumanMessage(question)]}, config)
-        # destructive actions stop the graph and wait for the user
-        while result.get("__interrupt__"):
-            answer = confirm_delete(result["__interrupt__"][0].value)
-            with console.status("thinking..."):
-                result = graph.invoke(Command(resume=answer), config)
+        try:
+            result = ask(graph, question, config)
+        except ModelRateLimitError:
+            console.print("[yellow]Gemini quota is used up for now (free tier has a daily limit per model). "
+                          "Try again later or set another GEMINI_MODEL in .env.[/yellow]")
+            continue
+        except Exception as e:
+            logging.getLogger(__name__).exception("turn failed")
+            console.print(f"[red]Something went wrong: {type(e).__name__}: {str(e)[:200]}[/red]\n"
+                          "[dim]Try again, rephrase the question or use /reset.[/dim]")
+            continue
         # gemini can return content as a list of parts, .text joins them
         console.print(Markdown(result["messages"][-1].text))
 

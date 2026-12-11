@@ -40,3 +40,6 @@ Inside the chat: `/reset` starts a new conversation, `/reports` lists your saved
 Reports are saved in a local SQLite file (`REPORTS_DB`, default `reports.db`). Each user only sees their own reports.
 
 Deleting reports ("delete all reports about Client X", "delete the reports we made in this conversation") always shows the list first and only deletes after you type `yes`.
+
+The free Gemini tier has a small daily limit per model. When the main model (`GEMINI_MODEL`) returns a rate limit or a server error,
+the agent switches to `GEMINI_FALLBACK_MODEL` for that call. If both are out of quota the chat prints a short message and keeps running.

@@ -1,4 +1,5 @@
 import pandas as pd
+from langchain_core.exceptions import ModelRateLimitError
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 
@@ -63,3 +64,19 @@ def test_email_in_answer_is_masked():
     graph = build_graph(llm, make_tools(FakeBQ(), UserAccess("ceo", "CEO", "admin"), ReportStore(":memory:")))
     out = graph.invoke({"messages": [HumanMessage("hi")]}, {"configurable": {"thread_id": "t4"}})
     assert "bob@corp.com" not in out["messages"][-1].content
+
+
+class QuotaLLM(FakeLLM):
+    def _generate(self, *args, **kwargs):
+        raise ModelRateLimitError("429 RESOURCE_EXHAUSTED")
+
+
+def test_fallback_model_on_rate_limit():
+    bq = FakeBQ()
+    fallback = FakeLLM(responses=[AIMessage("answer from the fallback model")])
+    graph = build_graph(QuotaLLM(responses=[]),
+                        make_tools(bq, UserAccess("ceo", "CEO", "admin"), ReportStore(":memory:")),
+                        fallback)
+    out = graph.invoke({"messages": [HumanMessage("revenue last month")]},
+                       {"configurable": {"thread_id": "t4"}})
+    assert out["messages"][-1].content == "answer from the fallback model"
