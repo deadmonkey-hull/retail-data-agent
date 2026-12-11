@@ -11,6 +11,7 @@ from agent.bq import BigQueryRunner
 from agent.config import get_settings
 from agent.graph import build_graph
 from agent.llm import get_llm
+from agent.reports import ReportStore
 from agent.tools import make_tools
 
 console = Console()
@@ -42,7 +43,7 @@ def main():
 
     settings = get_settings()
     bq = BigQueryRunner(settings.gcp_project, settings.max_bytes_billed)
-    graph = build_graph(get_llm(settings), make_tools(bq, user))
+    graph = build_graph(get_llm(settings), make_tools(bq, user, ReportStore()))
     config = new_thread()
 
     console.print(f"[bold]Hi {user.name}![/bold] Ask me about sales, customers or products. Type /help for commands.")
