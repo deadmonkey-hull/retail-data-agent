@@ -3,6 +3,7 @@ import logging
 import uuid
 
 from langchain_core.messages import HumanMessage
+from langgraph.types import Command
 from rich.console import Console
 from rich.markdown import Markdown
 
@@ -11,15 +12,27 @@ from agent.bq import BigQueryRunner
 from agent.config import get_settings
 from agent.graph import build_graph
 from agent.llm import get_llm
+from agent.reports import ReportStore
 from agent.tools import make_tools
 
 console = Console()
 
 HELP = """Commands:
-  /reset  start a new conversation
-  /help   show this message
-  exit    quit
+  /reset    start a new conversation
+  /reports  list your saved reports
+  /help     show this message
+  exit      quit
 """
+
+
+def confirm_delete(payload: dict) -> str:
+    console.print(f"\n[bold red]You are about to delete {payload['count']} report(s):[/bold red]")
+    for r in payload["reports"][:20]:
+        console.print(f"  #{r['id']}  {r['title']}  [dim]{r['created_at'][:10]}[/dim]")
+    if payload["count"] > 20:
+        console.print(f"  ... and {payload['count'] - 20} more")
+    answer = console.input("Type [bold]yes[/bold] to delete, anything else to cancel: ")
+    return answer.strip()
 
 
 def new_thread():
@@ -42,7 +55,8 @@ def main():
 
     settings = get_settings()
     bq = BigQueryRunner(settings.gcp_project, settings.max_bytes_billed)
-    graph = build_graph(get_llm(settings), make_tools(bq, user))
+    reports = ReportStore()
+    graph = build_graph(get_llm(settings), make_tools(bq, user, reports))
     config = new_thread()
 
     console.print(f"[bold]Hi {user.name}![/bold] Ask me about sales, customers or products. Type /help for commands.")
@@ -58,6 +72,13 @@ def main():
         if question == "/help":
             console.print(HELP)
             continue
+        if question == "/reports":
+            saved = reports.find(user.user_id)
+            if not saved:
+                console.print("[dim]No saved reports yet.[/dim]")
+            for r in saved:
+                console.print(f"#{r.id}  {r.title}  [dim]{r.created_at[:16]}[/dim]")
+            continue
         if question == "/reset":
             config = new_thread()
             console.print("[dim]New conversation started.[/dim]")
@@ -65,6 +86,11 @@ def main():
 
         with console.status("thinking..."):
             result = graph.invoke({"messages": [HumanMessage(question)]}, config)
+        # destructive actions stop the graph and wait for the user
+        while result.get("__interrupt__"):
+            answer = confirm_delete(result["__interrupt__"][0].value)
+            with console.status("thinking..."):
+                result = graph.invoke(Command(resume=answer), config)
         # gemini can return content as a list of parts, .text joins them
         console.print(Markdown(result["messages"][-1].text))
 

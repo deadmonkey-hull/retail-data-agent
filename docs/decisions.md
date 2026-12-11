@@ -46,3 +46,19 @@ A prompt rule like "only use brand X" can be broken by prompt injection.
 - Group size check finds the "people count" column by name (`customers`, `*_count`, ...). The prompt asks the model to use these names. In production this would be enforced in SQL (HAVING COUNT(DISTINCT user_id) >= k) by the rewriter.
 - `orders` scoped as "contains at least one item of the brand", so order level fields like `num_of_item` can include other brands. Revenue should come from `order_items`, the prompt says so.
 - Regex based input guard only catches obvious attacks. Real protection is the SQL layer, the guard just saves LLM calls. In production I'd add a small classifier model.
+
+## 4. Delete confirmation with interrupt
+
+**Context.** "Delete all reports mentioning Client X" is destructive and can't be undone.
+The model can misread the request, so it must never delete on its own.
+
+**Decision.** The `delete_reports` tool first finds the matching reports (always filtered by the current user),
+then stops the graph with LangGraph `interrupt` and returns the list. The CLI shows the titles and asks to type `yes`.
+Only an exact `yes` resumes with the delete, anything else cancels. The SQL delete also has `owner = ?`,
+so even a wrong id list can't touch other users' reports.
+
+**Why.** The confirmation lives in the graph state, not in the model's memory, so it survives retries and
+can't be skipped by prompt injection. The same interrupt works for a web UI (button instead of typed `yes`).
+
+**Trade-off.** One extra step for the user. Typed `yes` is a bit strict for a CLI, but it's the safest default
+for a delete. A soft delete (trash for 30 days) would be the next step in production.
