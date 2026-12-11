@@ -17,9 +17,10 @@ from agent.tools import make_tools
 console = Console()
 
 HELP = """Commands:
-  /reset  start a new conversation
-  /help   show this message
-  exit    quit
+  /reset    start a new conversation
+  /reports  list your saved reports
+  /help     show this message
+  exit      quit
 """
 
 
@@ -43,7 +44,8 @@ def main():
 
     settings = get_settings()
     bq = BigQueryRunner(settings.gcp_project, settings.max_bytes_billed)
-    graph = build_graph(get_llm(settings), make_tools(bq, user, ReportStore()))
+    reports = ReportStore()
+    graph = build_graph(get_llm(settings), make_tools(bq, user, reports))
     config = new_thread()
 
     console.print(f"[bold]Hi {user.name}![/bold] Ask me about sales, customers or products. Type /help for commands.")
@@ -58,6 +60,13 @@ def main():
             break
         if question == "/help":
             console.print(HELP)
+            continue
+        if question == "/reports":
+            saved = reports.find(user.user_id)
+            if not saved:
+                console.print("[dim]No saved reports yet.[/dim]")
+            for r in saved:
+                console.print(f"#{r.id}  {r.title}  [dim]{r.created_at[:16]}[/dim]")
             continue
         if question == "/reset":
             config = new_thread()

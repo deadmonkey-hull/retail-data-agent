@@ -35,4 +35,6 @@ python chat.py --user ceo
 ```
 
 Users and their brands are in `config/access.yaml` (`ceo` sees everything, `alice`, `bob`, `carol` only their brands).
-Inside the chat: `/reset` starts a new conversation, `/help` shows commands, `exit` quits.
+Inside the chat: `/reset` starts a new conversation, `/reports` lists your saved reports, `/help` shows commands, `exit` quits.
+
+Reports are saved in a local SQLite file (`REPORTS_DB`, default `reports.db`). Each user only sees their own reports.
