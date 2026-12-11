@@ -19,7 +19,8 @@ class BigQueryRunner:
     def execute_query(self, sql: str) -> pd.DataFrame:
         job_config = bigquery.QueryJobConfig(maximum_bytes_billed=self.max_bytes_billed)
         job = self.client.query(sql, job_config=job_config)
-        df = job.result().to_dataframe()
+        # the storage api only helps for big results, ours are small
+        df = job.result().to_dataframe(create_bqstorage_client=False)
         log.info("query returned %d rows", len(df))
         return df
 
