@@ -55,3 +55,12 @@ class ReportStore:
             args.append(conversation_id)
         rows = self.conn.execute(sql + " ORDER BY id", args).fetchall()
         return [Report(**dict(r)) for r in rows]
+
+    def delete(self, owner: str, ids: list[int]) -> int:
+        if not ids:
+            return 0
+        marks = ",".join("?" * len(ids))
+        # owner check is here too, not only in find(), so a wrong id list can't touch other users
+        cur = self.conn.execute(f"DELETE FROM reports WHERE owner = ? AND id IN ({marks})", [owner, *ids])
+        self.conn.commit()
+        return cur.rowcount
