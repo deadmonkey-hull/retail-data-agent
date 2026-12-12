@@ -1,4 +1,5 @@
 import pandas as pd
+from google.api_core.exceptions import BadRequest
 from langchain_core.exceptions import ModelRateLimitError
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, HumanMessage
@@ -80,3 +81,22 @@ def test_fallback_model_on_rate_limit():
     out = graph.invoke({"messages": [HumanMessage("revenue last month")]},
                        {"configurable": {"thread_id": "t4"}})
     assert out["messages"][-1].content == "answer from the fallback model"
+
+
+class BrokenBQ(FakeBQ):
+    def execute_query(self, sql):
+        self.queries.append(sql)
+        raise BadRequest("Unrecognized name: revenue at [1:8]\n\nLocation: US\nJob ID: abc")
+
+
+def test_sql_error_goes_back_to_the_model():
+    bq = BrokenBQ()
+    llm = FakeLLM(responses=[
+        AIMessage("", tool_calls=[{"name": "run_sql", "args": {"sql": "SELECT revenue"}, "id": "c1"}]),
+        AIMessage("Sorry, I could not get the data."),
+    ])
+    graph = build_graph(llm, make_tools(bq, UserAccess("ceo", "CEO", "admin"), ReportStore(":memory:")))
+    out = graph.invoke({"messages": [HumanMessage("revenue")]}, {"configurable": {"thread_id": "t5"}})
+    tool_msg = out["messages"][-2].content
+    assert tool_msg.startswith("ERROR: Unrecognized name: revenue")
+    assert "Job ID" not in tool_msg
