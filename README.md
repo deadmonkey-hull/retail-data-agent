@@ -35,7 +35,7 @@ python chat.py --user ceo
 ```
 
 Users and their brands are in `config/access.yaml` (`ceo` sees everything, `alice`, `bob`, `carol` only their brands).
-Inside the chat: `/reset` starts a new conversation, `/reports` lists your saved reports, `/help` shows commands, `exit` quits.
+Inside the chat: `/reset` starts a new conversation, `/reports` lists your saved reports, `/trace` shows what the agent did for the last question, `/help` shows commands, `exit` quits.
 
 Reports are saved in a local SQLite file (`REPORTS_DB`, default `reports.db`). Each user only sees their own reports.
 
@@ -46,3 +46,18 @@ the agent switches to `GEMINI_FALLBACK_MODEL` for that call. If both are out of 
 
 Every query is checked with a BigQuery dry run first (free), so broken SQL and too big scans never run.
 If a query fails, the agent fixes it itself, up to 3 attempts per question.
+
+## Observability
+
+Every question is written as one JSON line to `traces/YYYY-MM-DD.jsonl` (`TRACE_DIR`):
+user, question, answer, every step (LLM call with model, tokens and time, tool call with SQL and status), total latency,
+tokens, estimated cost and errors. Emails and phone numbers are removed before writing.
+Cost uses paid tier prices from `config/prices.yaml` (on the free tier you pay nothing, it shows what it would cost).
+
+`/trace` in the chat shows the steps of the last question. Summary over all traces:
+
+```
+python -m scripts.trace_stats
+```
+
+It prints turns, latency p50/p95, LLM calls per turn, tokens, cost, SQL failure rate, blocked queries and model errors.

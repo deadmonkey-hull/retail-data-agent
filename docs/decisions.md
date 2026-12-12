@@ -82,3 +82,20 @@ and it resets with every new question. Fallback is `with_fallbacks` from LangCha
 
 **Trade-off.** The fallback model is weaker, answers can be less careful. In production I'd use a paid tier
 and a second provider (Bedrock) as fallback, plus a circuit breaker so we don't hit a dead model on every request.
+
+## 6. Observability with JSONL traces
+
+**Context.** I need to see why an answer was wrong or slow: which SQL ran, how many LLM calls, what failed, what it cost.
+
+**Decision.** A LangChain callback handler (`agent/tracing.py`) collects the steps of one turn and writes one JSON line per turn.
+`/trace` shows the last turn, `scripts/trace_stats.py` prints a summary.
+
+**Why.** No extra service to run for the reviewer, the files are easy to grep and to load into pandas.
+The handler uses the standard callbacks, so it doesn't touch the graph code.
+
+**Production.** Same callbacks go to Langfuse (self-hosted) or OpenTelemetry. Metrics to CloudWatch with alerts on
+p95 latency, SQL failure rate, blocked queries (possible abuse) and daily cost. Traces with user feedback are also
+the input for the learning loop and the Golden Bucket.
+
+**Trade-off.** Local files don't scale and have no UI. Full prompts are not stored, only message counts, to keep files small
+and to keep data out of logs. For debugging a single case a `TRACE_PROMPTS` flag would be the next step.

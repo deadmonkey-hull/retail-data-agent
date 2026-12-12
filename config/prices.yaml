@@ -1,0 +1,8 @@
+# USD per 1M tokens, Gemini paid tier (ai.google.dev pricing page, Dec 2026)
+# free tier costs nothing, this shows what the same traffic would cost on paid
+gemini-3.8-flash:
+  input: 0.75
+  output: 3.75
+gemini-3.5-flash-lite:
+  input: 0.30
+  output: 2.50
