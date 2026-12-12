@@ -5,6 +5,42 @@ Executives ask questions in plain English, the agent writes SQL, runs it on BigQ
 
 Work in progress.
 
+## How it works
+
+```mermaid
+flowchart TB
+    U[User in CLI] --> G[guard_input<br/>injection and size check]
+    G -- refused --> U
+    G --> A[agent<br/>Gemini + tools]
+    A -- answer --> O[check_output<br/>PII scrub]
+    O --> U
+    A -- tool call --> TOOLS
+    TOOLS -- result --> A
+
+    subgraph TOOLS[tools]
+        S[run_sql] --> SG[SQL guard<br/>parse, block PII, brand scope]
+        SG --> DR[BigQuery dry run]
+        DR --> BQ[(BigQuery<br/>thelook_ecommerce)]
+        BQ --> SAN[sanitize result<br/>drop PII, hide groups under 5]
+        R[save / list / delete reports] --> DB[(SQLite)]
+    end
+```
+
+- The model only writes SQL. Code checks it, rewrites it for the user's brands and runs it. PII never reaches the model.
+- Deleting reports stops the graph (`interrupt`) and waits for the user to type `yes`.
+- Failed queries go back to the model to fix, max 3 times per question. Rate limits switch to a fallback model.
+- Every turn is traced to a JSONL file.
+
+Design decisions with reasons and trade-offs: [docs/decisions.md](docs/decisions.md)
+
+## Why LangGraph
+
+I have about 5 years in NLP and LLM work, the last part of it on agents in production at ImmoScout24 (and NLP models before that at AutoScout24). There I built support agents with LangGraph: ReAct loops with tool calling, multi-agent setups, self-reflection, confidence based routing and human-in-the-loop handoff. So this is the framework I know best, including where it gets in the way.
+
+For this task it fits well: the SQL loop with self-correction is a graph with a retry limit, the delete confirmation is a built-in `interrupt`, conversation memory is a checkpointer, and guards are separate nodes that the model can't skip. Callbacks gave me tracing without touching the graph.
+
+What I considered: plain function calling with the Gemini SDK (less code, but I'd write state, interrupts and retries myself), Google ADK (good Gemini integration, but I have less experience with it and the reviewer asked to explain my own level), CrewAI (too high level for strict control over SQL and access).
+
 ## Setup
 
 ```
