@@ -35,6 +35,7 @@ class TurnTracer(BaseCallbackHandler):
         self._lock = threading.Lock()  # tools can run in a thread pool
         self._open = {}
         self.turn = None
+        self.last_turn = None
 
     # turn
 
@@ -70,6 +71,7 @@ class TurnTracer(BaseCallbackHandler):
         with path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(turn, ensure_ascii=False, default=str) + "\n")
         self.turn = None
+        self.last_turn = turn
         return turn
 
     def _cost(self, step: dict) -> float:

@@ -10,6 +10,7 @@ from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 from rich.console import Console
 from rich.markdown import Markdown
+from rich.table import Table
 
 from agent.access import AccessError, get_user
 from agent.bq import BigQueryRunner
@@ -25,6 +26,7 @@ console = Console()
 HELP = """Commands:
   /reset    start a new conversation
   /reports  list your saved reports
+  /trace    show what the agent did for the last question
   /help     show this message
   exit      quit
 """
@@ -56,6 +58,27 @@ def ask(graph, question: str, config: dict, tracer: TurnTracer) -> dict:
         raise
     tracer.finish(answer=result["messages"][-1].text)
     return result
+
+
+def show_trace(turn: dict | None):
+    if not turn:
+        console.print("[dim]Nothing to show yet.[/dim]")
+        return
+    table = Table("step", "what", "status", "ms", "tokens in/out")
+    for i, s in enumerate(turn["steps"], 1):
+        if s["type"] == "llm":
+            what = s["model"] + (f" -> {', '.join(s['tool_calls'])}" if s.get("tool_calls") else "")
+            tokens = f"{s.get('input_tokens', 0)}/{s.get('output_tokens', 0)}"
+        else:
+            what = s["name"] + (f": {' '.join(s['sql'].split())[:80]}" if s.get("sql") else "")
+            tokens = ""
+        table.add_row(str(i), what, s.get("status", ""), str(s.get("ms", "")), tokens)
+    console.print(table)
+    console.print(f"total {turn['latency_ms']} ms, {turn['llm_calls']} llm calls, "
+                  f"{turn['input_tokens']}/{turn['output_tokens']} tokens, ~${turn['cost_usd']:.4f}, "
+                  f"{turn['sql_queries']} queries ({turn['sql_failed']} failed)")
+    for e in turn["errors"]:
+        console.print(f"[red]{e}[/red]")
 
 
 def new_thread():
@@ -119,6 +142,9 @@ def main():
                 console.print("[dim]No saved reports yet.[/dim]")
             for r in saved:
                 console.print(f"#{r.id}  {r.title}  [dim]{r.created_at[:16]}[/dim]")
+            continue
+        if question == "/trace":
+            show_trace(tracer.last_turn)
             continue
         if question == "/reset":
             config = new_thread()

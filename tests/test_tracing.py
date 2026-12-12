@@ -63,3 +63,20 @@ def test_sql_status():
     assert sql_status("BLOCKED: pii") == "blocked"
     assert sql_status("Query returned 0 rows. Check...") == "empty"
     assert sql_status("| x |") == "ok"
+
+
+def test_stats_summary(tmp_path):
+    from scripts.trace_stats import load, summary
+    tracer = TurnTracer("ceo", str(tmp_path))
+    run_turn(FakeBQ(), [
+        AIMessage("", tool_calls=[{"name": "run_sql", "args": {"sql": "SELECT 1 AS x"}, "id": "c1"}]),
+        AIMessage("ok"),
+    ], tracer)
+    run_turn(BrokenBQ(), [
+        AIMessage("", tool_calls=[{"name": "run_sql", "args": {"sql": "SELECT revenue"}, "id": "c2"}]),
+        AIMessage("Sorry"),
+    ], tracer)
+    s = summary(load(str(tmp_path)))
+    assert s["turns"] == 2
+    assert s["sql queries"] == 2
+    assert s["sql failed (%)"] == 50.0
