@@ -1,5 +1,6 @@
 import argparse
 import logging
+import os
 import uuid
 
 from google.api_core.exceptions import GoogleAPICallError
@@ -17,6 +18,7 @@ from agent.graph import build_graph
 from agent.llm import get_fallback_llm, get_llm
 from agent.reports import ReportStore
 from agent.tools import make_tools, short_error
+from agent.tracing import TurnTracer
 
 console = Console()
 
@@ -38,14 +40,21 @@ def confirm_delete(payload: dict) -> str:
     return answer.strip()
 
 
-def ask(graph, question: str, config: dict) -> dict:
-    with console.status("thinking..."):
-        result = graph.invoke({"messages": [HumanMessage(question)]}, config)
-    # destructive actions stop the graph and wait for the user
-    while result.get("__interrupt__"):
-        answer = confirm_delete(result["__interrupt__"][0].value)
+def ask(graph, question: str, config: dict, tracer: TurnTracer) -> dict:
+    tracer.start(config["configurable"]["thread_id"], question)
+    config = {**config, "callbacks": [tracer]}
+    try:
         with console.status("thinking..."):
-            result = graph.invoke(Command(resume=answer), config)
+            result = graph.invoke({"messages": [HumanMessage(question)]}, config)
+        # destructive actions stop the graph and wait for the user
+        while result.get("__interrupt__"):
+            answer = confirm_delete(result["__interrupt__"][0].value)
+            with console.status("thinking..."):
+                result = graph.invoke(Command(resume=answer), config)
+    except Exception as e:
+        tracer.finish(error=f"{type(e).__name__}: {str(e)[:200]}")
+        raise
+    tracer.finish(answer=result["messages"][-1].text)
     return result
 
 
@@ -87,6 +96,7 @@ def main():
         return
 
     reports = ReportStore()
+    tracer = TurnTracer(user.user_id, os.getenv("TRACE_DIR", "traces"))
     graph = build_graph(get_llm(settings), make_tools(bq, user, reports), get_fallback_llm(settings), schema)
     config = new_thread()
 
@@ -116,7 +126,7 @@ def main():
             continue
 
         try:
-            result = ask(graph, question, config)
+            result = ask(graph, question, config, tracer)
         except ModelRateLimitError:
             console.print("[yellow]Gemini quota is used up for now (free tier has a daily limit per model). "
                           "Try again later or set another GEMINI_MODEL in .env.[/yellow]")
