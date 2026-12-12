@@ -1,10 +1,11 @@
 import logging
 
+from google.api_core.exceptions import GoogleAPICallError
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from langgraph.types import interrupt
 
-from agent.bq import BigQueryRunner
+from agent.bq import BigQueryRunner, QueryTooLarge
 from agent.config import TABLES
 from agent.reports import ReportStore
 from agent.sanitize import sanitize_result
@@ -13,6 +14,12 @@ from agent.sql_guard import SQLGuardError, prepare_sql
 log = logging.getLogger(__name__)
 
 MAX_ROWS_TO_LLM = 50
+
+
+def short_error(e: Exception) -> str:
+    # bigquery errors carry job ids and urls, the model only needs the first line
+    msg = getattr(e, "message", None) or str(e)
+    return msg.strip().splitlines()[0][:300]
 
 
 def make_tools(bq: BigQueryRunner, user, reports: ReportStore):
@@ -36,11 +43,14 @@ def make_tools(bq: BigQueryRunner, user, reports: ReportStore):
             return f"BLOCKED: {e}"
         try:
             df = bq.execute_query(safe_sql)
-        except Exception as e:
-            log.warning("query failed: %s", e)
+        except QueryTooLarge as e:
             return f"ERROR: {e}"
+        except GoogleAPICallError as e:
+            log.warning("query failed: %s", e)
+            return f"ERROR: {short_error(e)}. Fix the SQL and try again."
         if df.empty:
-            return "Query returned 0 rows."
+            return ("Query returned 0 rows. Check the filter values (status names, date range, spelling) "
+                    "before telling the user there is no data.")
         df, notes = sanitize_result(df)
         if df.empty:
             return "All rows were hidden by privacy rules. " + "; ".join(notes)

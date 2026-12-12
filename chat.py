@@ -2,6 +2,8 @@ import argparse
 import logging
 import uuid
 
+from google.api_core.exceptions import GoogleAPICallError
+from google.auth.exceptions import DefaultCredentialsError
 from langchain_core.exceptions import ModelRateLimitError
 from langchain_core.messages import HumanMessage
 from langgraph.types import Command
@@ -14,7 +16,7 @@ from agent.config import get_settings
 from agent.graph import build_graph
 from agent.llm import get_fallback_llm, get_llm
 from agent.reports import ReportStore
-from agent.tools import make_tools
+from agent.tools import make_tools, short_error
 
 console = Console()
 
@@ -48,7 +50,8 @@ def ask(graph, question: str, config: dict) -> dict:
 
 
 def new_thread():
-    return {"configurable": {"thread_id": str(uuid.uuid4())}}
+    # recursion_limit stops a runaway tool loop if something goes wrong
+    return {"configurable": {"thread_id": str(uuid.uuid4())}, "recursion_limit": 40}
 
 
 def main():
@@ -66,9 +69,25 @@ def main():
         return
 
     settings = get_settings()
-    bq = BigQueryRunner(settings.gcp_project, settings.max_bytes_billed)
+    if not settings.google_api_key:
+        print("GOOGLE_API_KEY is empty. Create a key in Google AI Studio and put it in .env")
+        return
+    try:
+        bq = BigQueryRunner(settings.gcp_project, settings.max_bytes_billed)
+        # schema goes into the prompt once, so the model does not spend a call on it
+        schema = bq.describe_dataset()
+    except DefaultCredentialsError:
+        print("No Google Cloud credentials. Run: gcloud auth application-default login")
+        return
+    except OSError as e:
+        print(f"{e}\nSet GCP_PROJECT_ID in .env")
+        return
+    except GoogleAPICallError as e:
+        print(f"Can't read the dataset from BigQuery: {short_error(e)}")
+        return
+
     reports = ReportStore()
-    graph = build_graph(get_llm(settings), make_tools(bq, user, reports), get_fallback_llm(settings))
+    graph = build_graph(get_llm(settings), make_tools(bq, user, reports), get_fallback_llm(settings), schema)
     config = new_thread()
 
     console.print(f"[bold]Hi {user.name}![/bold] Ask me about sales, customers or products. Type /help for commands.")
