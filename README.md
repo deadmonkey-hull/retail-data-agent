@@ -31,6 +31,8 @@ flowchart TB
 - Failed queries go back to the model to fix, max 3 times per question. Rate limits switch to a fallback model.
 - Every turn is traced to a JSONL file.
 
+Production architecture on AWS: [docs/architecture.md](docs/architecture.md)
+
 Design decisions with reasons and trade-offs: [docs/decisions.md](docs/decisions.md)
 
 ## Why LangGraph
