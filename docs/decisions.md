@@ -62,3 +62,23 @@ can't be skipped by prompt injection. The same interrupt works for a web UI (but
 
 **Trade-off.** One extra step for the user. Typed `yes` is a bit strict for a CLI, but it's the safest default
 for a delete. A soft delete (trash for 30 days) would be the next step in production.
+
+## 5. Resilience
+
+**Context.** On my first real run the free Gemini tier hit the daily limit (429) on the third question and the CLI crashed.
+Generated SQL also fails sometimes (wrong column, wrong status value) or returns nothing.
+
+**Decision.**
+
+- BigQuery dry run before every query. It's free, catches syntax errors and blocks scans over `BQ_MAX_BYTES_BILLED`.
+- SQL errors go back to the model as one short line (no job ids), so it can fix the query. Empty results come with a hint to check filter values.
+- At most 3 failed queries per question. After that the agent answers without tools and explains what went wrong.
+- Gemini calls: 2 retries with backoff in the SDK, then the fallback model (`GEMINI_FALLBACK_MODEL`). Free tier quota is per model, so the fallback usually works.
+- Table schema goes into the system prompt at startup, so a question needs one LLM call less.
+- The CLI catches errors per turn and keeps running. Missing key or GCP credentials give a clear message at startup.
+
+**Why.** The failure count lives in the graph state (tool messages since the last user message), so there is no hidden counter
+and it resets with every new question. Fallback is `with_fallbacks` from LangChain, a few lines instead of my own retry code.
+
+**Trade-off.** The fallback model is weaker, answers can be less careful. In production I'd use a paid tier
+and a second provider (Bedrock) as fallback, plus a circuit breaker so we don't hit a dead model on every request.

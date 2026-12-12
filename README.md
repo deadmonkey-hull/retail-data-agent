@@ -43,3 +43,6 @@ Deleting reports ("delete all reports about Client X", "delete the reports we ma
 
 The free Gemini tier has a small daily limit per model. When the main model (`GEMINI_MODEL`) returns a rate limit or a server error,
 the agent switches to `GEMINI_FALLBACK_MODEL` for that call. If both are out of quota the chat prints a short message and keeps running.
+
+Every query is checked with a BigQuery dry run first (free), so broken SQL and too big scans never run.
+If a query fails, the agent fixes it itself, up to 3 attempts per question.

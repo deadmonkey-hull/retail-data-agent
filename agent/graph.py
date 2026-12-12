@@ -35,7 +35,7 @@ def _with_fallback(primary, fallback):
     return primary.with_fallbacks([fallback], exceptions_to_handle=(ModelRateLimitError, ModelAPIError))
 
 
-def build_graph(llm, tools, fallback_llm=None):
+def build_graph(llm, tools, fallback_llm=None, schema: str = ""):
     llm_with_tools = _with_fallback(
         llm.bind_tools(tools), fallback_llm.bind_tools(tools) if fallback_llm is not None else None
     )
@@ -53,10 +53,10 @@ def build_graph(llm, tools, fallback_llm=None):
     def agent(state: MessagesState):
         if failed_sql_attempts(state["messages"]) >= MAX_SQL_FAILURES:
             # self-correction did not work, answer without tools so the loop ends
-            messages = [SystemMessage(load_system_prompt() + GIVE_UP_NOTE)] + state["messages"]
+            messages = [SystemMessage(load_system_prompt(schema) + GIVE_UP_NOTE)] + state["messages"]
             reply = llm_no_tools.invoke(messages)
             return {"messages": [AIMessage(reply.text or GIVE_UP_DEFAULT)]}
-        messages = [SystemMessage(load_system_prompt())] + state["messages"]
+        messages = [SystemMessage(load_system_prompt(schema))] + state["messages"]
         return {"messages": [llm_with_tools.invoke(messages)]}
 
     def after_agent(state: MessagesState):
