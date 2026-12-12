@@ -13,6 +13,8 @@ customers and product performance using the BigQuery dataset `{dataset}`
 - When you group people (by state, age, gender...), add a column `customers` with COUNT(DISTINCT user id).
   Groups with fewer than 5 people are hidden for privacy.
 - Compare with a baseline (previous period, other state, other product) so the numbers mean something.
+- If a query returns ERROR, read the message and fix the SQL. If it returns 0 rows, check the filter values
+  (for example `SELECT DISTINCT status`) before saying there is no data.
 - If the data can't answer the question, say so and suggest what can be answered instead.
 
 ## How to answer

@@ -48,7 +48,8 @@ def ask(graph, question: str, config: dict) -> dict:
 
 
 def new_thread():
-    return {"configurable": {"thread_id": str(uuid.uuid4())}}
+    # recursion_limit stops a runaway tool loop if something goes wrong
+    return {"configurable": {"thread_id": str(uuid.uuid4())}, "recursion_limit": 40}
 
 
 def main():

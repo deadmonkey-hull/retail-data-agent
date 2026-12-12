@@ -100,3 +100,23 @@ def test_sql_error_goes_back_to_the_model():
     tool_msg = out["messages"][-2].content
     assert tool_msg.startswith("ERROR: Unrecognized name: revenue")
     assert "Job ID" not in tool_msg
+
+
+def test_stops_after_three_failed_queries():
+    bq = BrokenBQ()
+    bad = [AIMessage("", tool_calls=[{"name": "run_sql", "args": {"sql": f"SELECT {i}"}, "id": f"c{i}"}])
+           for i in range(5)]
+    llm = FakeLLM(responses=bad)
+    graph = build_graph(llm, make_tools(bq, UserAccess("ceo", "CEO", "admin"), ReportStore(":memory:")))
+    out = graph.invoke({"messages": [HumanMessage("revenue")]}, {"configurable": {"thread_id": "t6"}})
+    assert len(bq.queries) == 3
+    assert out["messages"][-1].content.startswith("Sorry, I could not get this data")
+
+
+def test_failed_attempts_reset_on_new_question():
+    from agent.graph import failed_sql_attempts
+    from langchain_core.messages import ToolMessage
+    msgs = [HumanMessage("q1"), ToolMessage("ERROR: x", name="run_sql", tool_call_id="1"),
+            ToolMessage("ERROR: x", name="run_sql", tool_call_id="2"), HumanMessage("q2"),
+            ToolMessage("ERROR: y", name="run_sql", tool_call_id="3")]
+    assert failed_sql_attempts(msgs) == 1
