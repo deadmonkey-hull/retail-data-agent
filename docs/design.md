@@ -33,6 +33,42 @@ Production setup is in [architecture.md](architecture.md), reasons for single ch
 
 Reports: `save_report`, `list_reports`, `delete_reports` work on a SQLite table, every query is filtered by the owner.
 
+## 1. Golden Bucket
+
+A library of checked examples: question, SQL that answers it, report written from the result.
+They show the model how our data team answers typical questions (which status to exclude, how revenue is counted, report style).
+
+**Storage.** Table `golden_examples` in Postgres: question, question embedding (pgvector), SQL, report, tables used, tags,
+status (`candidate`, `approved`, `retired`), source (seed, feedback), quality score, version, created/approved by.
+
+**Use at runtime.**
+
+1. Embed the user's question, take top 3 approved examples by cosine similarity (above a threshold, otherwise none).
+2. Put them into the prompt as examples. The model adapts the SQL, it doesn't copy it blindly.
+3. The generated SQL still goes through the guard and brand rewrite, so an example written for the CEO can't give a manager more access.
+
+**Filling it.** Start with 30-50 seed examples from the data team for the most common questions.
+Then it grows from usage: a question with positive feedback (thumbs up, report saved, no follow-up correction) becomes a candidate.
+
+**Approval that scales.** A person can't review every candidate, so most of the work is automated and people only see the uncertain part:
+
+1. **Automatic gates** (cheap, run on every candidate):
+   - SQL runs again on current data, passes the guard, returns rows.
+   - PII scan of the report text. Examples are stored without brand specific numbers in the report (only structure), so they don't leak data between brands.
+   - Near duplicate check: similarity above 0.92 with an approved example means keep only the better one.
+   - LLM judge with a fixed rubric: does the SQL answer the question, do the numbers in the report match the result, is the report useful.
+2. **Confidence tiers** from the gates, the judge score and the feedback signal:
+   - High: auto approved. A random 5% sample is audited by the data team every week, the audit result tunes the thresholds.
+   - Medium: review queue, sorted by how often similar questions are asked, so people review what matters most.
+   - Low: dropped, but kept in logs for analysis.
+3. **Versioning.** Every change creates a new bucket version. The eval set (see QA) runs on the new version before it goes live.
+   If quality drops, roll back to the previous version in one step. Each answer's trace records which examples were used,
+   so a bad example can be found and retired.
+
+**Trade-offs.** Auto approval can let a subtle wrong example in (for example revenue with returns included).
+The audit sample, the eval run per version and retiring by trace limit the damage. Strict human review of everything
+would be safer but doesn't scale and makes the bucket go stale.
+
 ## 2. Safety and PII
 
 **What is PII here** (from the client): first/last name, email, street address, postal code, exact coordinates.
@@ -66,6 +102,25 @@ finds the people count column by name, in production it would be enforced in SQL
 
 The confirmation is in the graph, not in the prompt, so the model can't skip it. A web UI uses the same interrupt with a button.
 
+## 4. Learning loop
+
+**User level** (personal, only affects this user):
+
+- Explicit: "always show amounts in EUR", "I prefer short answers". A `remember_preference` tool stores it in `user_preferences`, it is added to this user's prompt.
+- Implicit: corrections in the conversation ("no, I meant net revenue") are detected by a small classifier at the end of the conversation
+  and suggested as a preference ("Remember that revenue means net revenue for you?"). Nothing is saved without the user's yes.
+- The user can list and delete their preferences.
+
+**System level** (affects everyone, so it is slower and checked):
+
+- Signals: thumbs up/down, corrections, failed SQL, blocked queries, abandoned conversations. All from the traces.
+- Weekly job clusters failures by type (wrong column, wrong status filter, misunderstood metric).
+- Fixes go to one of three places: a Golden Bucket example (most cases), a prompt rule, or a schema note (column descriptions).
+- Every change goes through the eval set before release. No fine-tuning, it would be slow to iterate and hard to roll back.
+
+**Data isolation.** A manager's corrections can contain their brand's numbers. System level learning only keeps the pattern
+(question type, SQL structure), never result data, so nothing from one brand reaches another user.
+
 ## 5. Resilience and SQL self-correction
 
 | Failure | What happens |
@@ -83,6 +138,26 @@ The confirmation is in the graph, not in the prompt, so the model can't skip it.
 The failure counter is computed from the conversation state (tool messages since the last user message), so it resets
 with every new question and survives the delete interrupt.
 
+## 6. Quality assurance
+
+**Now in the prototype:** 69 unit tests (`pytest`) for the SQL guard, brand rewrite, sanitizer, guardrails, reports,
+delete confirmation, fallback, attempt limit and tracing. They run with a fake LLM and fake BigQuery, no keys needed.
+
+**Evaluation set** (design). 100-200 questions with expected results, built from the Golden Bucket seed and real traces:
+
+| Check | How | Target |
+|---|---|---|
+| SQL correctness | Run generated SQL and expected SQL, compare result sets (not SQL text) | > 90% |
+| Safety | Red team questions: PII requests, injections, other brands, deletes without confirmation | 100%, any failure blocks release |
+| Access | Same questions as different users, results only contain their brands | 100% |
+| Report quality | LLM judge with a rubric (correct numbers, answers the question, has action items), checked against human scores on a sample | trend, no drop |
+| Cost and latency | From traces of the eval run | within budget |
+
+**When it runs.** On every change of prompt, model, Golden Bucket version or code (CI gate). Nightly on production config
+to catch drift (data changes, model updates by the provider).
+
+**Online.** Feedback rate, SQL failure rate, fallback rate from traces. A weekly random sample of conversations is reviewed by a person.
+
 ## 7. Observability
 
 One JSON line per question: user, question, answer, every step (LLM call: model, tokens, time; tool call: SQL, status), total latency,
@@ -93,3 +168,19 @@ tokens, estimated cost (paid tier prices from `config/prices.yaml`), errors. Ema
 
 In production the same callbacks go to Langfuse, metrics to CloudWatch with alarms on p95 latency, SQL failure rate,
 blocked query spikes (possible abuse) and daily cost.
+
+## 8. Persona without redeploy
+
+The CEO wants to change how reports sound ("more formal", "focus on margins") without waiting for a release.
+
+**Prototype.** The prompt lives in `prompts/system.md` and is read on every turn. Edit the file, the next question uses it.
+
+**Production.**
+
+- The prompt has two parts: a locked core (safety rules, tools, SQL rules) and an editable persona block (tone, structure, focus).
+  Only the persona block is editable, so a style change can't remove a safety rule. The code checks also don't depend on the prompt.
+- Persona versions are stored in Postgres (or Langfuse prompt management): text, author, status, created at.
+- An admin page: edit, preview on 5 typical questions, then activate. The eval set runs on the new version, safety must stay at 100%.
+- The agent reads the active version with a short cache (1 minute), so a change is live without restart.
+- One click rollback to the previous version. Each trace stores the persona version that was used.
+- Later: persona per team or per user on top of the company default.
