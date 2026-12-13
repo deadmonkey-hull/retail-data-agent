@@ -73,7 +73,7 @@ Generated SQL also fails sometimes (wrong column, wrong status value) or returns
 - BigQuery dry run before every query. It's free, catches syntax errors and blocks scans over `BQ_MAX_BYTES_BILLED`.
 - SQL errors go back to the model as one short line (no job ids), so it can fix the query. Empty results come with a hint to check filter values.
 - At most 3 failed queries per question. After that the agent answers without tools and explains what went wrong.
-- Gemini calls: 2 retries with backoff in the SDK, then the fallback model (`GEMINI_FALLBACK_MODEL`). Free tier quota is per model, so the fallback usually works.
+- Gemini calls: one retry with backoff in the SDK (`max_retries=2` means 2 attempts), then the fallback model (`GEMINI_FALLBACK_MODEL`). Free tier quota is per model, so the fallback usually works.
 - Table schema goes into the system prompt at startup, so a question needs one LLM call less.
 - The CLI catches errors per turn and keeps running. Missing key or GCP credentials give a clear message at startup.
 
